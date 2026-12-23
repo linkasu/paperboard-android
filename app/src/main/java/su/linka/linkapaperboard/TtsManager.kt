@@ -1,47 +1,33 @@
 package su.linka.linkapaperboard
 
-import android.app.AlertDialog
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import java.util.Locale
 
-class TtsManager(private val appContext: Context) {
-
+class TtsManager(context: Context, onLanguageUnavailable: () -> Unit) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var notifyUnavailable: (() -> Unit)? = onLanguageUnavailable
     private var tts: TextToSpeech? = null
 
     init {
-        tts = TextToSpeech(appContext) { _ ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                val available = tts?.availableLanguages
-                if (available != null && !available.contains(Locale.getDefault())) {
-                    showLanguageDialog()
-                }
+        tts = TextToSpeech(context.applicationContext) { status ->
+            // The constructor can report initialization before it returns.
+            if (status == TextToSpeech.SUCCESS) {
+                mainHandler.post { configureLanguage() }
             }
-            tts?.language = Locale.getDefault()
         }
     }
 
-    private fun showLanguageDialog() {
-        AlertDialog.Builder(appContext)
-            .setMessage(R.string.install_tts)
-            .setTitle(R.string.lang_doesnt_support)
-            .setPositiveButton(R.string.ok) { _, _ ->
-                val appPackageName = "com.google.android.tts"
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$appPackageName"))
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                try {
-                    appContext.startActivity(intent)
-                } catch (anfe: android.content.ActivityNotFoundException) {
-                    val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$appPackageName"))
-                    webIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    appContext.startActivity(webIntent)
-                }
-            }
-            .create()
-            .show()
+    private fun configureLanguage() {
+        val engine = tts ?: return
+        // A voice for the language can work even without the exact region.
+        when (engine.setLanguage(Locale.getDefault())) {
+            TextToSpeech.LANG_MISSING_DATA, TextToSpeech.LANG_NOT_SUPPORTED ->
+                notifyUnavailable?.invoke()
+        }
     }
 
     fun speak(text: String) {
@@ -54,6 +40,8 @@ class TtsManager(private val appContext: Context) {
     }
 
     fun shutdown() {
+        notifyUnavailable = null
+        mainHandler.removeCallbacksAndMessages(null)
         tts?.shutdown()
         tts = null
     }
