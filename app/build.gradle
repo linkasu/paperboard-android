@@ -8,9 +8,9 @@ android {
     defaultConfig {
         applicationId "su.linka.linkapaperboard"
         minSdk 16
-        targetSdk 35    
-        versionCode 8
-        versionName "1.2.3"
+        targetSdk 36
+        versionCode 9
+        versionName "1.2.4"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
     def keystorePath = System.getenv("ANDROID_KEYSTORE")
