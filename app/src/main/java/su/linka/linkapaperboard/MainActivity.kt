@@ -1,6 +1,7 @@
 package su.linka.linkapaperboard
 
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -10,8 +11,10 @@ import android.view.MenuItem
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.SeekBar
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
+import androidx.core.net.toUri
 
 class MainActivity : AppCompatActivity() {
 
@@ -20,6 +23,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var gridController: GridController
     private lateinit var controlButtonsController: ControlButtonsController
     private lateinit var ttsManager: TtsManager
+    private var privacyDialog: AlertDialog? = null
+    private var languageDialog: AlertDialog? = null
+    private var languagePromptPending = false
+    private var resumed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,7 +38,10 @@ class MainActivity : AppCompatActivity() {
         view.isFocusableInTouchMode = true
 
         preferences = Cookie.from(applicationContext)
-        ttsManager = TtsManager(applicationContext)
+        ttsManager = TtsManager(applicationContext) {
+            languagePromptPending = true
+            showLanguagePromptIfReady()
+        }
         textController = TextViewController(findViewById(R.id.textView))
         gridController = GridController(
             view,
@@ -100,17 +110,59 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showPrivacyNotice() {
-        val dialog = AlertDialog.Builder(this)
+        privacyDialog = AlertDialog.Builder(this)
             .setTitle(R.string.privacy_notice)
             .setMessage(R.string.privacy_notice_description)
             .setPositiveButton(R.string.understood) { _, _ ->
                 preferences.acknowledgePrivacyNotice()
             }
             .setNegativeButton(R.string.later) { _, _ -> }
-            .create()
-        dialog.setCancelable(true)
-        dialog.setCanceledOnTouchOutside(true)
-        dialog.show()
+            .create().apply {
+                setOnDismissListener {
+                    privacyDialog = null
+                    showLanguagePromptIfReady()
+                }
+                show()
+            }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        showLanguagePromptIfReady()
+    }
+
+    override fun onPause() {
+        resumed = false
+        super.onPause()
+    }
+
+    private fun showLanguagePromptIfReady() {
+        if (!languagePromptPending || !resumed || isFinishing || privacyDialog?.isShowing == true) return
+        languagePromptPending = false
+        if (languageDialog?.isShowing == true) return
+
+        languageDialog = AlertDialog.Builder(this)
+            .setTitle(R.string.lang_doesnt_support)
+            .setMessage(R.string.install_tts)
+            .setPositiveButton(R.string.ok) { _, _ -> openSpeechInstaller() }
+            .create().apply {
+                setOnDismissListener { languageDialog = null }
+                show()
+            }
+    }
+
+    private fun openSpeechInstaller() {
+        val app = "com.google.android.tts"
+        for (link in listOf("market://details?id=$app", "https://play.google.com/store/apps/details?id=$app")) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, link.toUri()))
+                return
+            } catch (_: ActivityNotFoundException) {
+                // A device may have neither the Play Store nor a browser.
+            }
+        }
+        Toast.makeText(this, R.string.install_tts, Toast.LENGTH_LONG).show()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -124,6 +176,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         ttsManager.shutdown()
+        languagePromptPending = false
+        languageDialog?.dismiss()
+        privacyDialog?.dismiss()
         super.onDestroy()
     }
 }
